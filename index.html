@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>סטרים</title>
+<style>
+:root{--bg:#0f0d19;--card:#1b1830;--accent:#7b5bf5;--text:#eee;--mut:#9a97b0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,Arial,sans-serif}
+header{display:flex;gap:20px;align-items:center;padding:12px 24px;background:#0a0814;position:sticky;top:0;z-index:5}
+.logo{font-weight:700;font-size:20px;color:var(--accent);text-decoration:none}
+nav a{color:var(--text);text-decoration:none;margin-inline-end:14px}
+#q{margin-inline-start:auto;padding:8px 12px;border-radius:20px;border:0;background:var(--card);color:var(--text);min-width:220px}
+main{padding:24px}
+h2{margin:0 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px}
+.card{background:var(--card);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--text);transition:transform .15s}
+.card:hover{transform:scale(1.04)}
+.card img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:#222}
+.card span{display:block;padding:8px;font-size:14px}
+.detail{display:flex;gap:24px;flex-wrap:wrap}
+.detail img{width:240px;border-radius:8px}
+.detail .info{flex:1;min-width:260px}
+.mut{color:var(--mut)}
+button,.btn{background:var(--accent);color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;font-size:14px;text-decoration:none;display:inline-block}
+button.sec{background:var(--card)}
+.list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.row{background:var(--card);padding:10px 12px;border-radius:6px;display:flex;gap:10px;align-items:center;justify-content:space-between}
+.eps{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.eps button.on{outline:2px solid #fff}
+video{width:100%;max-height:70vh;background:#000;border-radius:8px;margin-top:12px}
+input.t,textarea{width:100%;padding:8px;border-radius:6px;border:1px solid #333;background:var(--card);color:var(--text);margin:6px 0}
+.msg{padding:10px;background:#2a2340;border-radius:6px;margin:10px 0}
+
+</style>
+</head>
+<body>
+<header>
+  <a class="logo" href="#/">▶ סטרים</a>
+  <nav><a href="#/">בית</a><a href="#/settings">הגדרות</a></nav>
+  <input id="q" type="search" placeholder="חיפוש סרט או סדרה">
+</header>
+<main id="app"></main>
+<script>
+// רשימת התחלה: חדשים, לא בנטפליקס ישראל. מוסיפים לפי מזהה IMDb (tt...) וסוג: movie / series
+window.TITLES = [
+  { id: "tt31938062", type: "series" }, // The Pitt (HBO Max)
+  { id: "tt27497448", type: "series" }, // A Knight of the Seven Kingdoms (HBO Max)
+  { id: "tt10986410", type: "series" }, // Ted Lasso (Apple TV)
+  { id: "tt34991493", type: "series" }, // Dutton Ranch (yes/HOT)
+  { id: "tt40385667", type: "series" }, // Treasure Island (yes)
+  { id: "tt31842126", type: "series" }, // The Good Daughter (yes)
+  { id: "tt33043892", type: "series" }, // Dexter: Resurrection (Paramount+)
+  { id: "tt33095251", type: "movie" },  // Tony
+  { id: "tt33296751", type: "movie" }   // Tuner
+];
+
+</script>
+<script>
+const CINEMETA = "https://v3-cinemeta.strem.io";
+const RD = "https://api.real-debrid.com/rest/1.0";
+const $ = (s) => document.querySelector(s);
+const app = $("#app");
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set: (k, v) => localStorage.setItem(k, JSON.stringify(v))
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const getJSON = async (u, opt) => { const r = await fetch(u, opt); if (!r.ok) throw new Error(r.status + " " + u); return r.json(); };
+const meta = async (type, id) => (await getJSON(`${CINEMETA}/meta/${type}/${id}.json`)).meta;
+
+function cards(items) {
+  return `<div class="grid">${items.map(m => `<a class="card" href="#/title/${m.type}/${m.imdb_id || m.id}">
+    <img loading="lazy" src="${esc(m.poster || "")}" alt=""><span>${esc(m.name)}</span></a>`).join("")}</div>`;
+}
+
+async function home() {
+  app.innerHTML = "<p class='mut'>טוען...</p>";
+  const metas = (await Promise.all(TITLES.map(t => meta(t.type, t.id).catch(() => null)))).filter(Boolean);
+  app.innerHTML = `<h2>סרטים</h2>${cards(metas.filter(m => m.type === "movie"))}
+    <h2 style="margin-top:28px">סדרות</h2>${cards(metas.filter(m => m.type === "series"))}`;
+}
+
+async function search(q) {
+  app.innerHTML = "<p class='mut'>מחפש...</p>";
+  const [a, b] = await Promise.all(["movie", "series"].map(t =>
+    getJSON(`${CINEMETA}/catalog/${t}/top/search=${encodeURIComponent(q)}.json`).then(r => r.metas).catch(() => [])));
+  app.innerHTML = `<h2>תוצאות: ${esc(q)}</h2>${cards([...a, ...b].slice(0, 40))}`;
+}
+
+async function title(type, id) {
+  app.innerHTML = "<p class='mut'>טוען...</p>";
+  const m = await meta(type, id);
+  let videoId = id, epPicker = "";
+  if (type === "series") {
+    const seasons = [...new Set((m.videos || []).filter(v => v.season > 0).map(v => v.season))].sort((a, b) => a - b);
+    epPicker = `<div id="eps"></div>`;
+    window._m = m; window._seasons = seasons;
+  }
+  app.innerHTML = `<div class="detail"><img src="${esc(m.poster || "")}" alt="">
+    <div class="info"><h1>${esc(m.name)}</h1>
+    <p class="mut">${esc(m.year || m.releaseInfo || "")} · ${esc((m.genres || []).join(", "))} · ${esc(m.imdbRating ? "IMDb " + m.imdbRating : "")}</p>
+    <p>${esc(m.description || "")}</p>${epPicker}
+    <div id="streams"></div><div id="player"></div></div></div>`;
+  if (type === "series") renderEps(m, window._seasons[0], id);
+  else loadStreams(type, id);
+}
+
+function renderEps(m, season, id) {
+  const eps = m.videos.filter(v => v.season === season);
+  $("#eps").innerHTML = `<div class="eps">${window._seasons.map(s => `<button class="sec ${s === season ? "on" : ""}" data-s="${s}">עונה ${s}</button>`).join("")}</div>
+    <div class="eps">${eps.map(v => `<button class="sec" data-v="${esc(v.id)}">פרק ${v.episode}</button>`).join("")}</div>`;
+  $("#eps").onclick = (e) => {
+    const s = e.target.dataset.s, v = e.target.dataset.v;
+    if (s) renderEps(m, +s, id);
+    if (v) loadStreams("series", v);
+  };
+}
+
+const addons = () => store.get("addons", []).map(u => u.replace(/\/manifest\.json$/, "").replace(/\/$/, ""));
+
+async function loadStreams(type, vid) {
+  const box = $("#streams");
+  if (!store.get("rdToken", "")) box.innerHTML = `<div class="msg">כדי לנגן צריך להזין טוקן Real-Debrid ב<a href="#/settings">הגדרות</a>.</div>`;
+  const list = addons();
+  if (!list.length) { box.innerHTML += `<div class="msg">אין תוספי מקורות. הוסף כתובת תוסף בהגדרות.</div>`; return; }
+  box.innerHTML = "<p class='mut'>מחפש מקורות...</p>";
+  const res = (await Promise.all(list.map(a =>
+    getJSON(`${a}/stream/${type}/${encodeURIComponent(vid)}.json`).then(r => r.streams || []).catch(() => [])))).flat();
+  window._streams = res;
+  window._vid = vid; window._type = type;
+  box.innerHTML = res.length ? `<div class="list">${res.slice(0, 30).map((s, i) => `<div class="row">
+    <span>${esc((s.title || s.name || "מקור").split("\n").join(" · "))}</span>
+    <button data-i="${i}">נגן</button></div>`).join("")}</div>` : "<p class='mut'>לא נמצאו מקורות.</p>";
+  box.onclick = (e) => { if (e.target.dataset.i !== undefined) play(window._streams[e.target.dataset.i]); };
+}
+
+async function rd(path, opt = {}) {
+  const token = store.get("rdToken", "");
+  const r = await fetch(RD + path, { ...opt, headers: { Authorization: "Bearer " + token, ...(opt.headers || {}) } });
+  if (!r.ok) throw new Error("Real-Debrid " + r.status);
+  return r.status === 204 ? null : r.json();
+}
+const form = (o) => ({ method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o) });
+
+async function resolve(s, note) {
+  if (s.url) {
+    if (/real-debrid|rdeb/.test(s.url)) return s.url;
+    if (store.get("rdToken", "")) { try { return (await rd("/unrestrict/link", form({ link: s.url }))).download; } catch {} }
+    return s.url;
+  }
+  if (!s.infoHash) throw new Error("מקור לא נתמך");
+  note("מוסיף ל-Real-Debrid...");
+  const magnet = "magnet:?xt=urn:btih:" + s.infoHash;
+  const { id } = await rd("/torrents/addMagnet", form({ magnet }));
+  let info = await rd("/torrents/info/" + id);
+  const files = info.files || [];
+  const vids = files.filter(f => /\.(mkv|mp4|avi|webm)$/i.test(f.path));
+  let pick = vids.sort((a, b) => b.bytes - a.bytes)[0];
+  if (s.fileIdx != null && files[s.fileIdx]) pick = files[s.fileIdx];
+  await rd("/torrents/selectFiles/" + id, form({ files: String(pick ? pick.id : "all") }));
+  for (let i = 0; i < 20; i++) {
+    info = await rd("/torrents/info/" + id);
+    if (info.status === "downloaded") break;
+    note(`ממתין ל-Real-Debrid (${info.status} ${info.progress || 0}%)`);
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  if (info.status !== "downloaded") throw new Error("הקובץ עדיין לא מוכן ב-Real-Debrid, נסה שוב עוד רגע");
+  return (await rd("/unrestrict/link", form({ link: info.links[0] }))).download;
+}
+
+function srt2vtt(t) {
+  return "WEBVTT\n\n" + t.replace(/\r/g, "").replace(/(\d\d:\d\d:\d\d),(\d\d\d)/g, "$1.$2");
+}
+
+async function hebSubs(type, vid) {
+  const out = [];
+  for (const a of store.get("subAddons", []).map(u => u.replace(/\/manifest\.json$/, "").replace(/\/$/, ""))) {
+    try {
+      const r = await getJSON(`${a}/subtitles/${type}/${encodeURIComponent(vid)}.json`);
+      for (const s of r.subtitles || []) if (/^(he|heb|iw)/i.test(s.lang || "")) out.push(s);
+    } catch {}
+  }
+  return out.slice(0, 5);
+}
+
+async function play(s) {
+  const p = $("#player");
+  const note = (t) => p.innerHTML = `<div class="msg">${esc(t)}</div>`;
+  try {
+    note("מכין נגן...");
+    const [url, subs] = await Promise.all([resolve(s, note), hebSubs(window._type, window._vid)]);
+    const tracks = [];
+    for (const [i, sub] of subs.entries()) {
+      try {
+        const txt = await (await fetch(sub.url)).text();
+        const blob = URL.createObjectURL(new Blob([/^WEBVTT/.test(txt) ? txt : srt2vtt(txt)], { type: "text/vtt" }));
+        tracks.push(`<track kind="subtitles" srclang="he" label="עברית ${i + 1}" src="${blob}" ${i === 0 ? "default" : ""}>`);
+      } catch {}
+    }
+    p.innerHTML = `<video controls autoplay src="${esc(url)}">${tracks.join("")}</video>
+      <p class="mut">כתוביות בעברית: ${tracks.length || "לא נמצאו"}</p>`;
+  } catch (e) { note("שגיאה: " + e.message); }
+}
+
+function settings() {
+  app.innerHTML = `<h2>הגדרות</h2>
+  <p class="mut">הכל נשמר רק בדפדפן שלך (localStorage). שום דבר לא נשלח לשרת של האתר.</p>
+  <label>טוקן Real-Debrid</label><input class="t" id="tok" type="password" value="${esc(store.get("rdToken", ""))}" autocomplete="off">
+  <label>תוספי מקורות (כתובת manifest, אחת בכל שורה)</label><textarea id="ad" rows="4">${esc(store.get("addons", []).join("\n"))}</textarea>
+  <label>תוספי כתוביות (כתובת manifest, עדיף תוסף עם עברית)</label><textarea id="sa" rows="3">${esc(store.get("subAddons", []).join("\n"))}</textarea>
+  <button id="save">שמור</button> <button class="sec" id="test">בדוק Real-Debrid</button> <span id="st" class="mut"></span>`;
+  const lines = (id) => $(id).value.split("\n").map(x => x.trim()).filter(Boolean);
+  $("#save").onclick = () => { store.set("rdToken", $("#tok").value.trim()); store.set("addons", lines("#ad")); store.set("subAddons", lines("#sa")); $("#st").textContent = "נשמר"; };
+  $("#test").onclick = async () => {
+    store.set("rdToken", $("#tok").value.trim());
+    try { const u = await rd("/user"); $("#st").textContent = `מחובר: ${u.username}, פרימיום עד ${u.expiration || "?"}`; }
+    catch (e) { $("#st").textContent = "נכשל: " + e.message + " (ייתכן חסימת CORS מהדפדפן)"; }
+  };
+}
+
+function route() {
+  const h = location.hash.replace(/^#/, "") || "/";
+  const p = h.split("/").filter(Boolean);
+  const run = !p.length ? home : p[0] === "title" ? () => title(p[1], p[2]) : p[0] === "settings" ? settings : p[0] === "search" ? () => search(decodeURIComponent(p[1] || "")) : home;
+  Promise.resolve(run()).catch(e => app.innerHTML = `<div class="msg">שגיאה: ${esc(e.message)}</div>`);
+}
+$("#q").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.value.trim()) location.hash = "#/search/" + encodeURIComponent(e.target.value.trim()); });
+addEventListener("hashchange", route);
+route();
+
+</script>
+</body>
+</html>
