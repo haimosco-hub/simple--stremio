@@ -1,4 +1,123 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Simple Stremio</title>
-<style>html,body{margin:0;height:100%;background:#0a0a14;color:#8b8ba5;font:28px sans-serif;display:flex;align-items:center;justify-content:center}</style></head>
-<body>Loading Simple Stremio...
-<script>location.replace("https://haimosco-hub.github.io/simple--stremio/");</script></body></html>
+<script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0a0a14;color:#fff;font:28px sans-serif}
+body.playing,body.playing html{background:transparent}
+.site{position:absolute;left:0;top:0;width:100%;height:100%;border:0;background:#0a0a14;display:none}
+.site.on{display:block}
+body.playing .site{display:none!important}
+#menu{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0a0a14}
+#menu h1{font-size:44px;margin:0 0 50px;color:#b9a8ff;letter-spacing:2px}
+#tiles{display:flex;gap:60px}
+.tile{width:520px;height:300px;border-radius:22px;background:#17172b;border:4px solid #2b2b4a;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:42px;font-weight:700;text-align:center}
+.tile small{display:block;margin-top:14px;font-size:24px;font-weight:400;color:#9a9ab8}
+.tile.sel{border-color:#7b5cf6;background:#241f4a;transform:scale(1.06)}
+#menu .hint2{margin-top:50px;font-size:24px;color:#8b8ba5}
+body.playing #menu,body.inSite #menu{display:none}
+#ui{position:absolute;left:0;right:0;bottom:0;padding:40px 60px 36px;background:linear-gradient(transparent,rgba(0,0,0,.85));display:none}
+body.playing #ui.show{display:block}
+#ttl{font-size:34px;font-weight:700;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bar{height:8px;background:rgba(255,255,255,.25);border-radius:4px;overflow:hidden}
+#fill{height:100%;width:0;background:#7b5cf6}
+#tm{margin-top:10px;display:flex;justify-content:space-between;font-size:26px;color:#d6d6e6}
+#msg{position:absolute;left:0;right:0;top:45%;text-align:center;font-size:40px;text-shadow:0 2px 8px #000;display:none}
+#am{position:absolute;right:60px;bottom:200px;min-width:560px;background:rgba(10,10,20,.94);border:2px solid #7b5cf6;border-radius:14px;padding:14px;display:none}
+#am div{padding:12px 16px;border-radius:8px;font-size:28px}
+#am div.sel{background:#7b5cf6}
+#am div.cur::after{content:"  (playing)";color:#bbb;font-size:22px}
+#hint{position:absolute;left:60px;top:30px;font-size:22px;color:#cfcfe6;text-shadow:0 2px 6px #000;display:none}
+body.playing #hint.show{display:block}
+</style></head>
+<body>
+<div id="menu"><h1>CHOOSE</h1><div id="tiles"><div class="tile sel" data-i="0">Stremio<small>Shows, movies, Real-Debrid</small></div><div class="tile" data-i="1">Live Video Player<small>Live streams</small></div></div><div class="hint2">Left/Right to choose, OK to open, Back to exit</div></div>
+<iframe id="f0" class="site"></iframe><iframe id="f1" class="site"></iframe>
+<div id="hint">Left/Right: seek 10s &nbsp; Up/Down: audio track &nbsp; OK: pause &nbsp; Back: return</div>
+<div id="msg"></div>
+<div id="am"></div>
+<div id="ui"><div id="ttl"></div><div id="bar"><div id="fill"></div></div><div id="tm"><span id="cur">0:00</span><span id="dur">0:00</span></div></div>
+<script>
+(function () {
+  var SITES = ["https://haimosco-hub.github.io/simple--stremio/?tv=1", "https://haimosco-hub.github.io/live-video-player/?tv=1"], FALLBACK = "https://haimosco-hub.github.io/simple--stremio/";
+  var $ = function (id) { return document.getElementById(id); };
+  var hasAV = !!(window.webapis && window.webapis.avplay);
+  /* Fallback: no AVPlay available (opened in a normal browser, or the Tizen API is missing): just open the site, as before. */
+  if (!hasAV) { location.replace(FALLBACK); return; }
+  var av = window.webapis.avplay, playing = false, objEl = null, cur = 0, dur = 0, paused = false, hideT = null, menuOpen = false, sel = 0, tracks = [], activeIdx = -1;
+  var frames = [$("f0"), $("f1")], active = -1, msel = 0, avSrc = null;
+  function showMenu() { active = -1; document.body.className = ""; for (var i = 0; i < 2; i++) frames[i].className = "site"; try { document.activeElement.blur(); window.focus(); } catch (e) {} }
+  function openSite(i) { active = i; document.body.className = "inSite"; if (!frames[i].src) { frames[i].src = SITES[i]; frames[i].onload = function () { if (active === i && !playing) try { frames[i].focus(); } catch (e) {} }; } for (var j = 0; j < 2; j++) frames[j].className = "site" + (j === i ? " on" : ""); try { frames[i].focus(); } catch (e) {} }
+  function drawTiles() { var t = document.querySelectorAll(".tile"); for (var i = 0; i < t.length; i++) t[i].className = "tile" + (i === msel ? " sel" : ""); }
+  try { ["MediaPlay", "MediaPause", "MediaPlayPause", "MediaStop", "MediaFastForward", "MediaRewind"].forEach(function (n) { tizen.tvinputdevice.registerKey(n); }); } catch (e) {}
+  function fmt(ms) { var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ":" + (m < 10 ? "0" : "") : "") + m + ":" + (x < 10 ? "0" : "") + x; }
+  function msg(t) { var m = $("msg"); if (!t) { m.style.display = "none"; return; } m.textContent = t; m.style.display = "block"; }
+  function paint() { $("cur").textContent = fmt(cur); $("dur").textContent = fmt(dur); $("fill").style.width = (dur ? Math.min(100, cur / dur * 100) : 0) + "%"; }
+  function showUi() { $("ui").className = "show"; $("hint").className = "show"; clearTimeout(hideT); hideT = setTimeout(function () { if (!menuOpen) { $("ui").className = ""; $("hint").className = ""; } }, 5000); }
+  function info(t) { if (!t) return {}; var e = t.extra_info; if (typeof e === "string") { try { e = JSON.parse(e); } catch (x) { var o = {}; e.split(/[;,]/).forEach(function (kv) { var p = kv.split(/[:=]/); if (p.length > 1) o[p[0].trim()] = p.slice(1).join(":").trim(); }); e = o; } } return e || {}; }
+  function loadTracks() {
+    tracks = []; activeIdx = -1;
+    try { av.getTotalTrackInfo().forEach(function (t) { if (t.type === "AUDIO") tracks.push(t); }); } catch (e) {}
+    try { av.getCurrentStreamInfo().forEach(function (t) { if (t.type === "AUDIO") activeIdx = t.index; }); } catch (e) {}
+  }
+  function trackName(t, i) { var e = info(t), p = []; p.push(e.language || e.lang || ("Track " + (i + 1))); if (e.fourCC || e.codec) p.push(e.fourCC || e.codec); if (e.channels) p.push(e.channels + "ch"); return p.join(", "); }
+  function drawMenu() { var h = ""; tracks.forEach(function (t, i) { h += '<div class="' + (i === sel ? "sel " : "") + (t.index === activeIdx ? "cur" : "") + '">' + trackName(t, i) + "</div>"; }); $("am").innerHTML = h || "<div>No other audio tracks found</div>"; $("am").style.display = menuOpen ? "block" : "none"; }
+  function start(url, title) {
+    stop(true); $("ttl").textContent = title || "Now playing"; cur = 0; dur = 0; paused = false; paint();
+    document.body.className = "playing"; document.documentElement.style.background = "transparent"; playing = true; msg("Loading...");
+    objEl = document.createElement("object"); objEl.type = "application/avplayer"; objEl.style.cssText = "position:absolute;left:0;top:0;width:1920px;height:1080px"; document.body.appendChild(objEl);
+    try {
+      av.open(url);
+      av.setDisplayRect(0, 0, 1920, 1080);
+      try { av.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX"); } catch (e) {}
+      av.setListener({
+        onbufferingstart: function () { msg("Buffering..."); },
+        onbufferingprogress: function (p) { msg("Buffering " + p + "%"); },
+        onbufferingcomplete: function () { msg(""); },
+        oncurrentplaytime: function (ms) { cur = ms; paint(); },
+        onstreamcompleted: function () { stop(); },
+        onerror: function (e) { msg("Player error: " + e + ". Press Back to return."); },
+        onevent: function () {}, onsubtitlechange: function () {}, ondrmevent: function () {}
+      });
+      av.prepareAsync(function () { dur = av.getDuration(); loadTracks(); paint(); msg(""); av.play(); showUi(); }, function (e) { msg("Could not open the stream (" + e + "). Press Back to return."); });
+    } catch (e) { msg("Player error: " + e.message + ". Press Back to return."); }
+  }
+  function stop(quiet) {
+    if (!playing) return; playing = false; menuOpen = false; drawMenu();
+    try { av.stop(); } catch (e) {} try { av.close(); } catch (e) {}
+    if (objEl && objEl.parentNode) objEl.parentNode.removeChild(objEl); objEl = null;
+    msg(""); $("ui").className = ""; $("hint").className = ""; document.body.className = "";
+    document.body.className = active >= 0 ? "inSite" : ""; document.documentElement.style.background = "";
+    try { avSrc && avSrc.postMessage({ type: "avplay-closed" }, "*"); } catch (e) {}
+    setTimeout(function () { try { if (active >= 0) frames[active].focus(); } catch (e) {} }, 50);
+  }
+  function seek(d) { var t = Math.max(0, Math.min(dur ? dur - 3000 : 1e12, cur + d)); try { av.seekTo(t, function () {}, function () {}); cur = t; paint(); } catch (e) {} showUi(); }
+  function toggle() { try { if (paused) { av.play(); paused = false; msg(""); } else { av.pause(); paused = true; msg("Paused"); } } catch (e) {} showUi(); }
+  window.addEventListener("message", function (e) {
+    if (e.origin !== "https://haimosco-hub.github.io" || !e.data) return;
+    if (e.data.type === "tv-back") { if (!playing && active >= 0) showMenu(); return; }
+    if (e.data.type !== "avplay") return;
+    if (typeof e.data.url === "string" && /^https:\/\//.test(e.data.url)) { avSrc = e.source; start(e.data.url, String(e.data.title || "")); }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!playing) {
+      if (active >= 0) { if (e.keyCode === 10009 || e.keyCode === 27) showMenu(); return; }
+      var kk = e.keyCode;
+      if (kk === 37) { msel = 0; drawTiles(); } else if (kk === 39) { msel = 1; drawTiles(); } else if (kk === 13) { openSite(msel); }
+      else if (kk === 10009 || kk === 27) { try { tizen.application.getCurrentApplication().exit(); } catch (x) {} }
+      return;
+    }
+    var k = e.keyCode; e.preventDefault();
+    if (menuOpen) {
+      if (k === 38) { sel = Math.max(0, sel - 1); drawMenu(); }
+      else if (k === 40) { sel = Math.min(tracks.length - 1, sel + 1); drawMenu(); }
+      else if (k === 13) { try { av.setSelectTrack("AUDIO", tracks[sel].index); activeIdx = tracks[sel].index; } catch (x) { msg("Could not switch track"); } menuOpen = false; drawMenu(); showUi(); }
+      else if (k === 10009 || k === 27 || k === 8) { menuOpen = false; drawMenu(); }
+      return;
+    }
+    if (k === 10009 || k === 27 || k === 8 || k === 413) stop();
+    else if (k === 37 || k === 412) seek(-10000);
+    else if (k === 39 || k === 417) seek(10000);
+    else if (k === 13 || k === 415 || k === 19 || k === 10252) { if (k === 415 && !paused) return; if (k === 19 && paused) return; toggle(); }
+    else if (k === 38 || k === 40) { loadTracks(); sel = Math.max(0, tracks.map(function (t) { return t.index; }).indexOf(activeIdx)); menuOpen = true; drawMenu(); showUi(); }
+  }, true);
+})();
+</script></body></html>
